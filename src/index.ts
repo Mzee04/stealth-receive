@@ -33,6 +33,7 @@ export {
 export { deriveStealthAddress, spendPrivateKeyFrom, type DerivedPayment } from "./derive.js";
 export {
   ERC20_METADATA_SELECTORS,
+  MAX_ANNOUNCEMENTS_PER_ADDRESS,
   announcementLogFilter,
   parseAnnouncedAsset,
   parseAnnouncementLog,
@@ -42,6 +43,7 @@ export {
   type ParsedAnnouncement,
   type RpcLog,
   type ScannedPayment,
+  type ObservedAnnouncement,
 } from "./scan.js";
 export {
   SEL_ANNOUNCE,
