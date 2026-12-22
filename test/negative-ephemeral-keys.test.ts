@@ -5,7 +5,9 @@ import { secp256k1 } from "@noble/curves/secp256k1";
 import {
   ANNOUNCEMENT_TOPIC,
   MalformedEphemeralKeyError,
+  MalformedMetaAddressError,
   SCHEME_ID,
+  deriveStealthAddress,
   encodeMetaAddress,
   parseAnnouncementLog,
   preparePayment,
@@ -205,4 +207,51 @@ test("a bad view key or spend public key is still the caller's error, not a malf
   const notMalformed = (e: unknown) => e instanceof Error && !(e instanceof MalformedEphemeralKeyError);
   assert.throws(() => scanAnnouncement({ pView: "0x1234", ephemeralPublicKey: epk }), notMalformed);
   assert.throws(() => scanAnnouncement({ pView, pSpend, PSpend: "0x05" + "11".repeat(32), ephemeralPublicKey: epk }), notMalformed);
+});
+
+// Sender path (derive.ts): the same vectors as one half of a meta-address. A meta-address can come from the
+// permissionless ERC-6538 Registry or a pay link, so a bad key there is a typed error, and nothing is derived.
+const bare = (hex: string) => hex.replace(/^0x/i, "");
+const isMalformedMeta = (e: unknown) => {
+  assert.ok(e instanceof MalformedMetaAddressError);
+  assert.ok(e instanceof Error);
+  assert.equal(e.name, "MalformedMetaAddressError");
+  assert.equal(e.reason, "malformed meta-address");
+  assert.match(e.message, /^malformed meta-address: /);
+  assert.ok((e as { cause?: unknown }).cause instanceof Error);
+  return true;
+};
+
+test("deriveStealthAddress and preparePayment throw MalformedMetaAddressError for every malformed key, as spend or view key", () => {
+  for (const c of malformed) {
+    for (const meta of ["0x" + bare(c.ephemeralPublicKey) + bare(PView), "0x" + bare(PSpend) + bare(c.ephemeralPublicKey)]) {
+      let derived: unknown;
+      assert.throws(() => {
+        derived = deriveStealthAddress(meta, esk);
+      }, isMalformedMeta, c.name);
+      assert.equal(derived, undefined, c.name);
+      assert.throws(() => preparePayment({ metaAddress: meta, amountWei: 1n, ephemeralPriv: esk }), isMalformedMeta, c.name);
+    }
+  }
+});
+
+test("valid compressed keys still derive as either half of a meta-address; an uncompressed key is refused", () => {
+  for (const c of byKind("valid")) {
+    for (const meta of ["0x" + bare(c.ephemeralPublicKey) + bare(PView), "0x" + bare(PSpend) + bare(c.ephemeralPublicKey)]) {
+      const d = deriveStealthAddress(meta, esk);
+      assert.match(d.stealthAddress, /^0x[0-9a-fA-F]{40}$/, c.name);
+    }
+  }
+  // The real meta-address gives the payment the scan tests above recover.
+  assert.equal(deriveStealthAddress(encodeMetaAddress(PSpend, PView), esk).stealthAddress, payment.stealthAddress);
+  // Meta-addresses carry compressed keys only, so a valid uncompressed key is still a malformed meta-address.
+  for (const c of byKind("valid-uncompressed")) {
+    assert.throws(() => deriveStealthAddress("0x" + bare(PSpend) + bare(c.ephemeralPublicKey), esk), isMalformedMeta);
+  }
+});
+
+test("a bad ephemeral private key is still the caller's error, not a malformed meta-address", () => {
+  const meta = encodeMetaAddress(PSpend, PView);
+  const notMalformed = (e: unknown) => e instanceof Error && !(e instanceof MalformedMetaAddressError);
+  assert.throws(() => deriveStealthAddress(meta, new Uint8Array(32)), notMalformed);
 });

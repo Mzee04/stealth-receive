@@ -30,7 +30,12 @@ export {
   type ParsedMeta,
   type StealthKeys,
 } from "./meta.js";
-export { deriveStealthAddress, spendPrivateKeyFrom, type DerivedPayment } from "./derive.js";
+export {
+  MalformedMetaAddressError,
+  deriveStealthAddress,
+  spendPrivateKeyFrom,
+  type DerivedPayment,
+} from "./derive.js";
 export {
   MalformedEphemeralKeyError,
   ERC20_METADATA_SELECTORS,
