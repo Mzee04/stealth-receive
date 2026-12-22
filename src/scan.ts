@@ -25,6 +25,19 @@ export type ScanHit = {
 export type ScanMiss = { match: false; reason: string };
 
 /**
+ * Thrown when `scanAnnouncement` is asked for the spend key (`pSpend`) and the Announcement's
+ * ephemeral public key is not a valid secp256k1 point. Without `pSpend` the same input is a miss.
+ */
+export class MalformedEphemeralKeyError extends Error {
+  readonly reason = "malformed ephemeral key";
+  constructor(detail: string, cause?: unknown) {
+    super(`malformed ephemeral key: ${detail}`);
+    this.name = "MalformedEphemeralKeyError";
+    if (cause !== undefined) (this as { cause?: unknown }).cause = cause;
+  }
+}
+
+/**
  * Recipient: given the view key and an announcement's ephemeral pubkey, recover
  * the shared hash (and, if the spend key is provided, the one-time spend key).
  */
@@ -35,7 +48,18 @@ export function scanAnnouncement(input: {
   pSpend?: string;
   PSpend?: string;
 }): ScanHit | ScanMiss {
-  const secret = sharedSecretCompressed(input.pView, pointFromHex(input.ephemeralPublicKey));
+  // The Announcer is permissionless, so the ephemeral key can be any bytes. Scanning reports a miss;
+  // a call that would hand back the spend key (pSpend) refuses with a typed error instead.
+  let ephemeralKey: ReturnType<typeof pointFromHex>;
+  try {
+    ephemeralKey = pointFromHex(input.ephemeralPublicKey);
+  } catch (e) {
+    if (input.pSpend !== undefined) {
+      throw new MalformedEphemeralKeyError(e instanceof Error ? e.message : String(e), e);
+    }
+    return { match: false, reason: "malformed ephemeral key" };
+  }
+  const secret = sharedSecretCompressed(input.pView, ephemeralKey);
   const s_h = hashSharedSecret(secret);
   const tag = viewTagFromSharedHash(s_h);
   if (input.expectedTag !== undefined && input.expectedTag !== null) {
